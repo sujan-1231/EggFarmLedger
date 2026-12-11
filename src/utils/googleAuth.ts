@@ -1,6 +1,7 @@
-const GIS_SRC = 'https://accounts.google.com/gsi/client';
+const AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/gmail.send';
 const TOKEN_KEY = 'efl_google_token';
+const STATE_KEY = 'efl_oauth_state';
 
 export interface GoogleUserInfo {
   sub: string;
@@ -18,57 +19,69 @@ export function isGoogleConfigured(): boolean {
   return Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
 }
 
-function loadGisScript(): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (document.querySelector(`script[src="${GIS_SRC}"]`)) {
-      resolve();
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = GIS_SRC;
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error('Could not load Google Sign-In. Check your internet connection.'));
-    document.head.appendChild(script);
-  });
+function redirectUri(): string {
+  return window.location.origin + window.location.pathname;
 }
 
-export async function connectGoogle(): Promise<{ info: GoogleUserInfo; token: TokenInfo }> {
+// Starts the OAuth 2.0 implicit flow by redirecting the whole page to Google.
+// Google returns the access token in the URL hash fragment.
+export function connectGoogle(): void {
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
   if (!clientId) {
     throw new Error('Google sign-in is not configured. Add VITE_GOOGLE_CLIENT_ID to the environment.');
   }
-  await loadGisScript();
+  if (!navigator.onLine) {
+    throw new Error('You are offline. Connect to the internet to link your Google account.');
+  }
 
-  const token = await new Promise<TokenInfo>((resolve, reject) => {
-    const client = window.google?.accounts?.oauth2;
-    if (!client) {
-      reject(new Error('Google Sign-In failed to load'));
-      return;
-    }
-    client.initTokenClient({
-      client_id: clientId,
-      scope: SCOPE,
-      callback: (response) => {
-        if (response.error || !response.access_token) {
-          reject(new Error(response.error_description || response.error || 'Google sign-in failed'));
-          return;
-        }
-        resolve({
-          token: response.access_token,
-          expiresAt: Date.now() + (response.expires_in ?? 3600) * 1000,
-        });
-      },
-      error_callback: (err: { type?: string; message?: string }) => {
-        reject(new Error(err.message || 'Google sign-in was cancelled or failed'));
-      },
-    });
-    (client as unknown as { requestAccessToken: (options?: { prompt?: string }) => void })
-      .requestAccessToken({ prompt: '' });
+  const state = crypto.randomUUID();
+  sessionStorage.setItem(STATE_KEY, state);
+
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri(),
+    response_type: 'token',
+    scope: SCOPE,
+    state,
+    include_granted_scopes: 'true',
   });
 
-  const info = await fetchUserInfo(token.token);
+  window.location.assign(`${AUTH_ENDPOINT}?${params.toString()}`);
+}
+
+// Checks the URL hash on return from Google. Returns null if this page load
+// is not a Google redirect. Validates state, stores the token, fetches profile.
+export async function completeRedirect(): Promise<{ info: GoogleUserInfo; token: TokenInfo } | null> {
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const accessToken = hash.get('access_token');
+  const state = hash.get('state');
+  const error = hash.get('error');
+  const expiresIn = hash.get('expires_in');
+
+  if (!accessToken && !error) return null;
+
+  // Strip the hash so refreshes don't re-process the token
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  const savedState = sessionStorage.getItem(STATE_KEY);
+  sessionStorage.removeItem(STATE_KEY);
+
+  if (error) {
+    throw new Error('Google sign-in was cancelled or failed. Please try again.');
+  }
+
+  if (!accessToken) throw new Error('Google sign-in did not return a token. Please try again.');
+
+  if (!savedState || savedState !== state) {
+    throw new Error('Sign-in could not be verified. Please try again.');
+  }
+
+  const token: TokenInfo = {
+    token: accessToken,
+    expiresAt: Date.now() + (Number(expiresIn) || 3600) * 1000,
+  };
   sessionStorage.setItem(TOKEN_KEY, JSON.stringify(token));
+
+  const info = await fetchUserInfo(token.token);
   return { info, token };
 }
 
@@ -93,30 +106,4 @@ export async function getValidAccessToken(): Promise<string | null> {
 
 export function disconnectGoogle(): void {
   sessionStorage.removeItem(TOKEN_KEY);
-}
-
-interface TokenClientResponse {
-  access_token?: string;
-  expires_in?: number;
-  error?: string;
-  error_description?: string;
-}
-
-interface TokenClient {
-  requestAccessToken: (options?: { prompt?: string }) => void;
-}
-
-interface GoogleOAuth2 {
-  initTokenClient: (config: {
-    client_id: string;
-    scope: string;
-    callback: (response: TokenClientResponse) => void;
-    error_callback?: (err: { type?: string; message?: string }) => void;
-  }) => TokenClient;
-}
-
-declare global {
-  interface Window {
-    google?: { accounts?: { oauth2?: GoogleOAuth2 } };
-  }
 }

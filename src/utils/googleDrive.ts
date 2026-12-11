@@ -25,10 +25,11 @@ async function findBackupFile(token: string): Promise<{ id: string } | null> {
 }
 
 async function ensureToken(): Promise<string> {
-  const existing = await getValidAccessToken();
-  if (existing) return existing;
-  const { token } = await connectGoogle();
-  return token.token;
+  const token = await getValidAccessToken();
+  if (!token) {
+    throw new Error('Your Google session has expired. Please reconnect your Google account and try again.');
+  }
+  return token;
 }
 
 export async function backupToDrive(): Promise<void> {
