@@ -25,22 +25,24 @@
 ## Decisions, constraints & rationale
 
 - Stack: Vite + React + Tailwind + Dexie.js. No UI/icon packages beyond lucide-react.
-- Google OAuth: client-side Google Identity Services flow, client ID from `VITE_GOOGLE_CLIENT_ID` env var; connect button disabled until set. No server involved.
-- Client ID is provisioned and configured in the app's env; Google Connect flow is live. User advised to verify the app's web address is listed under "Authorized JavaScript origins" in Google Cloud Console or sign-in popup will be blocked.
+- Google OAuth: **redirect-based OAuth 2.0 token flow** (auth endpoint), replacing the GIS popup `requestAccessToken` flow, which is blocked in iOS WebView. Connect redirects to Google with a random state; on return the app reads the token from the URL, verifies state, fetches profile, and links it to the local account.
+- Client ID from `VITE_GOOGLE_CLIENT_ID` env var; no secrets in code or memory. App web address must be in "Authorized JavaScript origins" (not just redirect URIs) for the client ID in Google Cloud Console.
+- Because re-connecting now redirects the page, silent re-auth in Drive/Gmail helpers was removed; expired sessions prompt the user to reconnect ("please reconnect" message) instead of failing silently.
 - Google identity (profile picture, name, Gmail, `sub` ID) bound to the local Dexie.js user profile; connection persists across reloads.
 - Drive sync: `drive.file`/`drive.appdata` scope; serializes current user's customers + transactions to `egg-farm-backup.json` via Drive REST API. Restore is additive only (skips existing records, never overwrites).
-- Gmail backup: `gmail.send` scope; formatted pending-balance summary (per-customer trays/amounts + totals) with full JSON backup attached, sent to connected Gmail.
+- Gmail backup: `gmail.send` scope; formatted pending-balance summary with full JSON backup attached, sent to connected Gmail.
 - Offline-first: cloud actions degrade gracefully with friendly messages when offline; Dexie remains source of truth.
-- Auth: local sign-up/login with SHA-256 password hashing stored in-browser; no server auth. No secrets in code or memory (env vars only).
+- Auth: local sign-up/login with SHA-256 password hashing stored in-browser; no server auth.
 - Data isolation: every customer/transaction tagged with `userId`; accounts fully separate per user.
 - Transaction fields: customer, date, trays given, eggs per tray, current rate, trays returned, amount paid today, optional note; derived fields auto-calculated.
 - Pending view aggregates per-customer + totals; history has search, month filter, delete.
-- Implementation notes: Dexie change-event API unavailable → sync-pending detection uses data snapshot comparison; GIS globals typed via manual declarations.
-- Build/typecheck verified clean.
+- Implementation notes: Dexie change-event API unavailable → sync-pending detection uses data snapshot comparison.
+- Build/typecheck verified clean after OAuth refactor.
 
 ## Open questions & assumptions
 
 - Assumed a single shared device with multiple local user accounts (no multi-device sync except via manual Drive backup/restore).
 - Assumed rate is per egg; bill amount = trays given × eggs per tray × rate, reduced by amount paid today — exact formulas not confirmed by user.
 - No role/permission model beyond per-user data isolation; Drive file is per-user appData folder.
-- Whether the user has added the app URL to Authorized JavaScript origins in Google Cloud Console is unconfirmed.
+- Unconfirmed whether the app URL is in Authorized JavaScript origins in Google Cloud Console (required for the redirect flow).
+- Redirect flow means the user leaves the page during connect — reconnect prompts after session expiry are expected UX, not bugs.
