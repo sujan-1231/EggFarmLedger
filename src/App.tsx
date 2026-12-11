@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { GoogleProvider } from '@/context/GoogleContext';
 import { LoginScreen } from '@/components/LoginScreen';
 import { Layout } from '@/components/Layout';
 import { HomePage } from '@/components/HomePage';
@@ -36,7 +37,9 @@ function AppContent() {
 function App() {
   return (
     <AuthProvider>
-      <AppContent />
+      <GoogleProvider>
+        <AppContent />
+      </GoogleProvider>
     </AuthProvider>
   );
 }

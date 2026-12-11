@@ -1,10 +1,21 @@
 import Dexie, { type Table } from 'dexie';
 
+export interface GoogleProfile {
+  sub: string;
+  name: string;
+  email: string;
+  picture: string;
+}
+
 export interface UserRecord {
   id: string;
   username: string;
   passwordHash: string;
   createdAt: string;
+  googleId?: string;
+  googleName?: string;
+  googleEmail?: string;
+  googlePicture?: string;
 }
 
 export interface CustomerRecord {

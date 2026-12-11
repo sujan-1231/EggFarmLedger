@@ -1,6 +1,8 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { useGoogle } from '@/context/GoogleContext';
 import { exportBackup, importBackup } from '@/utils/backup';
+import { AccountPanel, SyncBadge } from '@/components/AccountPanel';
 import { Download, Upload, LogOut, Egg, Check, AlertCircle } from 'lucide-react';
 
 interface Props {
@@ -20,6 +22,7 @@ const TABS = [
 export function Layout({ children, activeTab, onTabChange }: Props) {
   const { user, signOut } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
 
   function showToast(type: 'success' | 'error', msg: string) {
@@ -65,6 +68,7 @@ export function Layout({ children, activeTab, onTabChange }: Props) {
             </div>
 
             <div className="flex items-center gap-2">
+              <SyncBadge onClick={() => setAccountOpen(true)} />
               <button onClick={handleExport}
                 className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-stone-600 hover:bg-stone-100 transition-colors"
                 title="Export backup">
@@ -132,6 +136,9 @@ export function Layout({ children, activeTab, onTabChange }: Props) {
           </button>
         </div>
       </nav>
+
+      {/* Account & cloud backup panel */}
+      <AccountPanel open={accountOpen} onClose={() => setAccountOpen(false)} showToast={showToast} />
 
       {/* Toast */}
       {toast && (
